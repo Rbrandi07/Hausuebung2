@@ -4,8 +4,8 @@ Prototyp eines Musikspiels nach dem Prinzip von Hitster: Song anhören, in die Z
 einordnen. Wer Titel und Interpret errät, bekommt eine Krone, bei nur einem davon eine halbe.
 Mit 10 Karten hast du gewonnen, nach 3 Fehlern scheidest du aus.
 
-Gespielt wird in Lobbys: Alle bekommen denselben Song und ordnen ihn gleichzeitig in ihre
-eigene Zeitleiste ein. Allein spielst du einfach in einer Lobby ohne Mitspieler.
+Gespielt wird in Lobbys. Der Host wählt den Ablauf: Entweder ordnen alle gleichzeitig denselben
+Song ein, oder es geht reihum und jeder bekommt in seinem Zug einen eigenen Song. Allein spielst du einfach in einer Lobby ohne Mitspieler.
 
 ## Starten
 

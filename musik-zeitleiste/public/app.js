@@ -56,7 +56,7 @@ function renderAccount() {
 
 function memberList(node, label) {
   node.replaceChildren(...lobby.members.map((m) => {
-    const li = el('li', `${m.online ? '' : 'off'} ${lobby.phase === 'guessing' && m.placed ? 'done' : ''}`, label(m));
+    const li = el('li', `${m.online ? '' : 'off'} ${lobby.phase === 'guessing' && (lobby.turn ? m.active : m.placed) ? 'done' : ''}`, label(m));
     return li;
   }));
 }
@@ -67,6 +67,7 @@ function renderLobby() {
   memberList($('lobby-members'), (m) => m.name + (m.host ? ' (Host)' : ''));
 
   const form = $('settings');
+  form.mode.value = settings.mode;
   form.source.value = settings.source;
   form.device.value = settings.device;
   form.screen.checked = !settings.hostPlays;
@@ -90,19 +91,24 @@ function renderLobby() {
   $('wait').textContent = isHost ? '' : `${lobby.hostName} startet das Spiel.`;
 }
 
-function resultMessage({ me: player }) {
+function resultMessage({ me: player, turn, song: current }) {
+  if (turn && !turn.you && current) {
+    const what = !turn.result ? 'hat nicht eingeordnet' : turn.result.correct ? 'lag richtig' : 'lag falsch';
+    return `${turn.name} ${what}. „${current.title}“ von ${current.artist} ist aus ${current.year}.`;
+  }
   if (!player.result) return player.plays && player.lives > 0 ? 'Du hast diesen Song nicht eingeordnet.' : '';
   const { correct, song } = player.result;
   return `${correct ? 'Richtig!' : 'Leider falsch.'} „${song.title}“ von ${song.artist} ist aus ${song.year}.`;
 }
 
 function messageText() {
-  const { phase, me: player, members } = lobby;
+  const { phase, me: player, members, turn } = lobby;
   if (phase !== 'guessing') return resultMessage(lobby);
   if (!player.plays) return 'Dieses Gerät spielt die Musik. Die anderen raten.';
   if (player.lives === 0) return 'Du bist ausgeschieden und kannst zuschauen.';
+  if (turn && !turn.you) return `${turn.name} ist dran.`;
   if (player.placed !== null) {
-    const waiting = members.filter((m) => m.plays && m.lives > 0 && m.online && !m.placed).map((m) => m.name);
+    const waiting = members.filter((m) => m.active && m.online && !m.placed).map((m) => m.name);
     return `Eingeordnet. Es fehlt noch: ${waiting.join(', ')}.`;
   }
   if (player.answer) {
@@ -112,7 +118,7 @@ function messageText() {
         : artist ? 'Der Interpret stimmt, der Titel nicht. Das gibt eine halbe Krone, wenn du richtig einordnest.'
           : 'Leider beides nicht erraten. Einordnen kannst du den Song trotzdem.';
   }
-  return members.length === 1 && player.result ? resultMessage(lobby) : INTRO;
+  return members.length === 1 && player.result ? resultMessage(lobby) : (turn && members.length > 1 ? 'Du bist dran! ' : '') + INTRO;
 }
 
 function overTitle() {
@@ -124,7 +130,7 @@ function overTitle() {
 function renderGame() {
   const { phase, song, settings, isHost, me: player } = lobby;
   const guessing = phase === 'guessing';
-  const canPlace = guessing && player.plays && player.lives > 0 && player.placed === null;
+  const canPlace = guessing && player.active && player.placed === null;
   const over = phase === 'over';
   document.body.classList.toggle('over', !canPlace);
 
@@ -146,6 +152,7 @@ function renderGame() {
 
   $('next').hidden = !isHost || phase !== 'reveal';
   $('reveal').hidden = !isHost || !guessing || lobby.members.length === 1 || canPlace;
+  $('reveal').textContent = lobby.turn ? 'Überspringen' : 'Jetzt auflösen';
   $('again').hidden = $('reset').hidden = !isHost || !over;
   $('host-actions').hidden = [...$('host-actions').children].every((b) => b.hidden);
 
@@ -352,7 +359,7 @@ $('leave').onclick = $('quit').onclick = post('/lobby/leave');
 $('settings').onchange = run(async () => {
   const form = $('settings');
   try {
-    await api('/lobby/settings', 'POST', { source: form.source.value, device: form.device.value, hostPlays: !form.screen.checked });
+    await api('/lobby/settings', 'POST', { mode: form.mode.value, source: form.source.value, device: form.device.value, hostPlays: !form.screen.checked });
   } catch (err) {
     render(); // zeigt wieder die gültigen Einstellungen
     throw err;

@@ -61,7 +61,7 @@ const song = (year, title = 'Waterloo', artist = 'ABBA') => ({ title, artist, ye
 function running(count, current = song(1990)) {
   const lobby = game.createLobby('ABCD', 1);
   for (let id = 1; id <= count; id++) game.addMember(lobby, { id, username: `P${id}` });
-  game.start(lobby, [song(1), song(2), song(3), song(4)]);
+  game.start(lobby, ['A', 'B', 'C', 'D'].map((title) => song(1950, title)));
   lobby.current = current;
   for (const m of lobby.members.values()) m.timeline = [song(1980), song(2000)];
   return [lobby, ...lobby.members.values()];
@@ -101,6 +101,43 @@ test('Spielende: Sieg mit 10 Karten, Niederlage ohne Leben, allein ohne Zwischen
   a.placed = 0;
   game.reveal(lobby);
   assert.ok(lobby.phase === 'over' && !game.hasWon(a));
+});
+
+test('Reihum: eigener Song pro Zug, Getrennte werden übersprungen, Stapel wird neu gemischt', () => {
+  const lobby = game.createLobby('ABCD', 1);
+  for (const id of [1, 2, 3]) game.addMember(lobby, { id, username: `P${id}` });
+  lobby.settings.mode = 'turns';
+  game.start(lobby, songs);
+  const [a, b, c] = lobby.members.values();
+  const order = [];
+  const drawn = new Set();
+  for (let i = 0; i < 6; i++) {
+    order.push(lobby.turnId);
+    drawn.add(lobby.current);
+    const turn = lobby.members.get(lobby.turnId);
+    assert.deepEqual([a, b, c].filter((m) => game.isActive(lobby, m)), [turn]);
+    turn.placed = 0;
+    assert.ok(game.everyonePlaced(lobby));
+    game.reveal(lobby);
+    for (const m of [a, b, c]) assert.equal(m.result !== null, m === turn);
+    game.nextRound(lobby);
+  }
+  assert.deepEqual(order, [1, 2, 3, 1, 2, 3]);
+  assert.equal(drawn.size, 6);
+
+  b.online = false; // a ist gerade dran
+  game.nextRound(lobby);
+  assert.equal(lobby.turnId, 3);
+  b.online = true;
+  game.nextRound(lobby);
+  assert.equal(lobby.turnId, 2);
+
+  for (let i = 0; i < 80; i++) {
+    game.nextRound(lobby);
+    assert.equal(lobby.phase, 'guessing');
+    const turn = lobby.members.get(lobby.turnId);
+    assert.ok(turn.timeline.every((s) => s.title !== lobby.current.title));
+  }
 });
 
 test('Raten: Tippfehler, Maske, ganze und halbe Krone', () => {
@@ -202,6 +239,23 @@ test('Lobby: öffnen, beitreten, gemeinsam spielen, nichts verraten', async () =
   assert.equal((await seenB((v) => v.members.length === 1)).isHost, true);
 });
 
+test('Reihum über die API: nur wer dran ist, darf einordnen', async () => {
+  const [a] = await player('Gabi');
+  const [b, seenB] = await player('Hugo');
+  const { code } = (await a('/api/lobby', 'POST')).data;
+  await b('/api/lobby/join', 'POST', { code });
+  await a('/api/lobby/settings', 'POST', { mode: 'turns', source: 'none', device: 'host', hostPlays: true });
+  await a('/api/lobby/start', 'POST');
+  assert.equal((await seenB((v) => v?.phase === 'guessing')).turn.name, 'Gabi');
+  assert.equal((await b('/api/lobby/place', 'POST', { position: 0, round: 1 })).status, 409);
+  assert.equal((await a('/api/lobby/place', 'POST', { position: 0, round: 1 })).status, 204);
+  assert.ok((await seenB((v) => v.phase === 'reveal')).turn.result);
+  await a('/api/lobby/next', 'POST');
+  assert.equal((await seenB((v) => v.round === 2)).turn.you, true);
+  await b('/api/lobby/leave', 'POST'); // wer dran ist, geht: Gabi ist wieder am Zug
+  assert.equal((await a('/api/lobby/place', 'POST', { position: 0, round: 3 })).status, 204);
+});
+
 test('Spiel zu Ende: Statistik wird gezählt', async () => {
   const [c, seen] = await player('Dora');
   await c('/api/lobby', 'POST');
@@ -219,7 +273,7 @@ test('YouTube: nur das Musikgerät bekommt das Video, Suche wird gemerkt', async
   const [a] = await player('Emil');
   const [b, seenB] = await player('Fee');
   const { code } = (await a('/api/lobby', 'POST')).data;
-  const settings = { source: 'youtube', device: 'host', hostPlays: false };
+  const settings = { mode: 'same', source: 'youtube', device: 'host', hostPlays: false };
   assert.equal((await a('/api/lobby/settings', 'POST', { ...settings, source: 'x' })).status, 400);
   assert.equal((await a('/api/lobby/settings', 'POST', settings)).status, 204);
   assert.equal((await a('/api/lobby/start', 'POST')).status, 409); // niemand spielt mit
@@ -240,7 +294,7 @@ test('YouTube: nur das Musikgerät bekommt das Video, Suche wird gemerkt', async
 test('Spotify: verbinden, abspielen, Token erneuern', async () => {
   const [c, seen] = await player('Clara');
   const { code } = (await c('/api/lobby', 'POST')).data;
-  await c('/api/lobby/settings', 'POST', { source: 'spotify', device: 'all', hostPlays: true });
+  await c('/api/lobby/settings', 'POST', { mode: 'same', source: 'spotify', device: 'all', hostPlays: true });
   assert.match((await c('/api/lobby/start', 'POST')).data.error, /Clara/);
 
   await c('/api/spotify/login');

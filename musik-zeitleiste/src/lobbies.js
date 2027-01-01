@@ -24,13 +24,16 @@ export function setupLobbies(app, db, requireUser, { spotify, youtube }) {
     const data = JSON.stringify(lobby ? game.viewFor(lobby, userId) : null);
     for (const res of streams.get(userId) ?? []) res.write(`data: ${data}\n\n`);
   }
-  const broadcast = (lobby) => { for (const id of lobby.members.keys()) send(id); };
 
-  function finishRound(lobby) {
-    game.reveal(lobby);
-    if (lobby.phase !== 'over') return;
+  function countGame(lobby) {
+    lobby.counted = true;
     const update = db.prepare('UPDATE users SET games = games + 1, wins = wins + ? WHERE id = ?');
     for (const m of lobby.members.values()) if (m.plays) update.run(game.hasWon(m) ? 1 : 0, m.id);
+  }
+
+  function broadcast(lobby) {
+    if (lobby.phase === 'over' && !lobby.counted) countGame(lobby);
+    for (const id of lobby.members.keys()) send(id);
   }
 
   /** Nach jeder Änderung an den Mitgliedern: Host ersetzen, Runde eventuell auflösen. */
@@ -40,7 +43,14 @@ export function setupLobbies(app, db, requireUser, { spotify, youtube }) {
       const next = [...lobby.members.values()].find((m) => m.online) ?? [...lobby.members.values()][0];
       lobby.hostId = next.id;
     }
-    if (lobby.phase === 'guessing' && game.everyonePlaced(lobby)) finishRound(lobby);
+    const members = [...lobby.members.values()];
+    if (lobby.phase === 'guessing') {
+      if (game.everyonePlaced(lobby)) game.reveal(lobby);
+      // Reihum: Ist die Person am Zug weg, kommt die nächste dran.
+      else if (members.some((m) => m.online) && !members.some((m) => game.isActive(lobby, m) && (m.online || lobby.settings.mode === 'same'))) {
+        game.nextRound(lobby);
+      }
+    }
     broadcast(lobby);
   }
 
@@ -138,14 +148,14 @@ export function setupLobbies(app, db, requireUser, { spotify, youtube }) {
     });
   }
 
-  action('/api/lobby/settings', { host: true, phases: ['waiting'] }, (lobby, me, { source, device, hostPlays }) => {
-    if (!game.SOURCES.includes(source) || !['host', 'all'].includes(device) || typeof hostPlays !== 'boolean') {
+  action('/api/lobby/settings', { host: true, phases: ['waiting'] }, (lobby, me, { mode, source, device, hostPlays }) => {
+    if (!['same', 'turns'].includes(mode) || !game.SOURCES.includes(source) || !['host', 'all'].includes(device) || typeof hostPlays !== 'boolean') {
       throw new LobbyError('Ungültige Einstellungen', 400);
     }
     if ((source === 'spotify' && !spotify.enabled) || (source === 'youtube' && !youtube.enabled)) {
       throw new LobbyError('Diese Musikquelle ist am Server nicht eingerichtet');
     }
-    lobby.settings = { source, device, hostPlays };
+    lobby.settings = { mode, source, device, hostPlays };
   });
 
   action('/api/lobby/start', { host: true, phases: ['waiting', 'over'] }, (lobby) => {
@@ -161,15 +171,15 @@ export function setupLobbies(app, db, requireUser, { spotify, youtube }) {
 
   action('/api/lobby/reset', { host: true, phases: ['over'] }, (lobby) => { lobby.phase = 'waiting'; });
   action('/api/lobby/next', { host: true, phases: ['reveal'] }, (lobby) => game.nextRound(lobby));
-  action('/api/lobby/reveal', { host: true, phases: ['guessing'] }, finishRound);
+  action('/api/lobby/reveal', { host: true, phases: ['guessing'] }, (lobby) => game.reveal(lobby));
 
-  const mustPlay = (me) => {
-    if (!me.plays || me.lives === 0) throw new LobbyError('Du spielst in dieser Runde nicht mit');
+  const mustPlay = (lobby, me) => {
+    if (!game.isActive(lobby, me)) throw new LobbyError('Du bist gerade nicht dran');
     if (me.placed !== null) throw new LobbyError('Du hast schon eingeordnet');
   };
 
   action('/api/lobby/answer', { phases: ['guessing'] }, (lobby, me, { title = '', artist = '' }) => {
-    mustPlay(me);
+    mustPlay(lobby, me);
     if (me.answer) throw new LobbyError('Du hast bei diesem Song schon geraten');
     if (![title, artist].every((t) => typeof t === 'string' && t.length <= 80) || !(title + artist).trim()) {
       throw new LobbyError('Bitte Titel oder Interpret eingeben', 400);
@@ -178,11 +188,11 @@ export function setupLobbies(app, db, requireUser, { spotify, youtube }) {
   });
 
   action('/api/lobby/place', { phases: ['guessing'] }, (lobby, me, { position, round }) => {
-    mustPlay(me);
+    mustPlay(lobby, me);
     if (round !== lobby.round) throw new LobbyError('Diese Runde ist schon vorbei');
     if (!Number.isInteger(position) || position < 0 || position > me.timeline.length) throw new LobbyError('Ungültige Position', 400);
     me.placed = position;
-    if (game.everyonePlaced(lobby)) finishRound(lobby);
+    if (game.everyonePlaced(lobby)) game.reveal(lobby);
   });
 
   app.post('/api/lobby/play', requireUser, async (req, res) => {

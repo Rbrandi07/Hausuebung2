@@ -20,7 +20,8 @@ export function createLobby(code, hostId) {
     code, hostId, phase: 'waiting', round: 0, deck: [], current: null, members: new Map(),
     // device: 'host' = Musik nur beim Host, 'all' = auf jedem Gerät.
     // hostPlays: false = das Gerät des Hosts ist nur Bildschirm und Lautsprecher.
-    settings: { source: 'none', device: 'host', hostPlays: true },
+    // mode: 'same' = alle ordnen gleichzeitig denselben Song ein, 'turns' = reihum, jeder mit eigenem Song.
+    settings: { mode: 'same', source: 'none', device: 'host', hostPlays: true },
   };
 }
 
@@ -32,22 +33,44 @@ export function addMember(lobby, { id, username }) {
 
 const participants = (lobby) => [...lobby.members.values()].filter((m) => m.plays);
 
+const isTurns = (lobby) => lobby.settings.mode === 'turns';
+
+/** Darf dieses Mitglied in der aktuellen Runde raten und einordnen? */
+export const isActive = (lobby, m) => m.plays && m.lives > 0 && (!isTurns(lobby) || lobby.turnId === m.id);
+
 export function start(lobby, songs) {
-  const deck = shuffle(songs);
-  const first = { ...deck.pop(), crown: null }; // alle beginnen mit derselben Karte
+  const first = { ...shuffle(songs)[0], crown: null }; // alle beginnen mit derselben Karte
   for (const m of lobby.members.values()) {
     m.plays = m.id !== lobby.hostId || lobby.settings.hostPlays || lobby.settings.device === 'all';
-    Object.assign(m, { timeline: m.plays ? [first] : [], lives: m.plays ? START_LIVES : 0, result: null });
+    Object.assign(m, { timeline: m.plays ? [first] : [], lives: m.plays ? START_LIVES : 0, result: null, lastTurn: 0 });
   }
-  lobby.deck = deck;
+  Object.assign(lobby, { songs, deck: shuffle(songs), turnId: null, lastResult: null, counted: false });
   nextRound(lobby);
+}
+
+/** Zieht einen Song, den keiner der Spieler schon liegen hat. Ist der Stapel leer, wird neu gemischt. */
+function draw(lobby, players) {
+  const taken = new Set(players.flatMap((m) => m.timeline.map((s) => `${s.artist}|${s.title}`)));
+  const free = (s) => !taken.has(`${s.artist}|${s.title}`);
+  if (!lobby.deck.some(free)) lobby.deck = shuffle(lobby.songs.filter((s) => s !== lobby.current));
+  const index = lobby.deck.findLastIndex(free);
+  return index < 0 ? null : lobby.deck.splice(index, 1)[0];
 }
 
 export function nextRound(lobby) {
   for (const m of lobby.members.values()) Object.assign(m, { answer: null, placed: null });
-  lobby.current = lobby.deck.pop();
-  lobby.round++;
-  lobby.phase = 'guessing';
+  let players = participants(lobby).filter((m) => m.lives > 0);
+  if (isTurns(lobby) && players.length) {
+    // Dran ist, wer am längsten nicht dran war; Getrennte werden übersprungen.
+    const online = players.filter((m) => m.online);
+    const turn = (online.length ? online : players).reduce((a, b) => (b.lastTurn < a.lastTurn ? b : a));
+    turn.lastTurn = lobby.round + 1;
+    lobby.turnId = turn.id;
+    players = [turn];
+  }
+  const song = players.length ? draw(lobby, players) : null;
+  if (song) Object.assign(lobby, { current: song, round: lobby.round + 1, phase: 'guessing' });
+  else lobby.phase = 'over';
 }
 
 /** Ein Versuch pro Song, Titel und Interpret zählen getrennt. */
@@ -65,23 +88,25 @@ export function isCorrect(timeline, position, song) {
 
 /** Auf wen wird noch gewartet? Ausgeschiedene und getrennte Spieler halten die Runde nicht auf. */
 export function everyonePlaced(lobby) {
-  const active = participants(lobby).filter((m) => m.lives > 0);
+  const active = [...lobby.members.values()].filter((m) => isActive(lobby, m));
   return active.some((m) => m.placed !== null) && active.every((m) => m.placed !== null || !m.online);
 }
 
 /** Löst die Runde auf. Wer nicht eingeordnet hat, verliert kein Leben. */
 export function reveal(lobby) {
   const song = lobby.current;
+  lobby.lastResult = null;
   for (const m of participants(lobby)) {
     m.result = null;
-    if (m.lives === 0 || m.placed === null) continue;
+    if (!isActive(lobby, m) || m.placed === null) continue;
     const correct = isCorrect(m.timeline, m.placed, song);
     if (correct) m.timeline = m.timeline.toSpliced(m.placed, 0, { ...song, crown: crownFor(m.answer) });
     else m.lives--;
     m.result = { correct, song };
+    lobby.lastResult = { correct };
   }
   const all = participants(lobby);
-  const over = all.some(hasWon) || all.every((m) => m.lives === 0) || lobby.deck.length === 0;
+  const over = all.some(hasWon) || all.every((m) => m.lives === 0);
   lobby.phase = over ? 'over' : 'reveal';
   // Wer allein spielt, muss nicht extra auf "Nächster Song" tippen.
   if (!over && lobby.members.size === 1) nextRound(lobby);
@@ -107,12 +132,15 @@ export function viewFor(lobby, id) {
     code: lobby.code, phase, round: lobby.round, settings, song,
     isHost: lobby.hostId === id, hostName: lobby.members.get(lobby.hostId).name,
     musicHere: playsMusicHere(lobby, id), cardsToWin: CARDS_TO_WIN,
+    turn: isTurns(lobby) && phase !== 'waiting' ? {
+      name: lobby.members.get(lobby.turnId)?.name ?? '', you: lobby.turnId === id, result: lobby.lastResult,
+    } : null,
     me: {
-      plays: me.plays, timeline: me.timeline, lives: me.lives, answer: me.answer, crown: crownFor(me.answer),
+      plays: me.plays, active: isActive(lobby, me), timeline: me.timeline, lives: me.lives, answer: me.answer, crown: crownFor(me.answer),
       placed: me.placed, result: me.result,
     },
     members: [...lobby.members.values()].map((m) => ({
-      name: m.name, you: m.id === id, host: m.id === lobby.hostId, online: m.online, plays: m.plays,
+      name: m.name, you: m.id === id, host: m.id === lobby.hostId, online: m.online, plays: m.plays, active: isActive(lobby, m),
       cards: m.timeline.length, lives: m.lives, placed: m.placed !== null, won: hasWon(m),
     })),
   };
