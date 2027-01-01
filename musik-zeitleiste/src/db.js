@@ -23,6 +23,11 @@ export function openDb(path) {
       refresh_token TEXT NOT NULL,
       expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS youtube_videos (
+      song TEXT PRIMARY KEY,
+      video_id TEXT NOT NULL,
+      fetched_at INTEGER NOT NULL
+    );
   `);
   return db;
 }

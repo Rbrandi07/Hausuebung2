@@ -26,12 +26,48 @@
     </div>
   </form>
 
-  <div id="game" hidden>
+  <section id="home" hidden>
+    <h2>Neues Spiel</h2>
+    <p>Spiel allein oder lade andere mit einem Code ein.</p>
+    <button id="create">Lobby öffnen</button>
+    <form id="join" autocomplete="off">
+      <input id="code" aria-label="Lobby-Code" placeholder="Code" maxlength="4" autocapitalize="characters" spellcheck="false" required>
+      <button class="quiet">Beitreten</button>
+    </form>
+  </section>
+
+  <section id="lobby" hidden>
+    <p>Lobby-Code</p>
+    <h2 id="lobby-code"></h2>
+    <button id="share" class="quiet">Einladungslink teilen</button>
+    <h3>Dabei</h3>
+    <ul id="lobby-members" class="members"></ul>
+    <form id="settings">
+      <fieldset>
+        <legend>Musik</legend>
+        <label><input type="radio" name="source" value="none"> Ohne Musik, mit Anfangsbuchstaben</label>
+        <label><input type="radio" name="source" value="spotify"> Spotify <small data-for="spotify"></small></label>
+        <label><input type="radio" name="source" value="youtube"> YouTube <small data-for="youtube"></small></label>
+      </fieldset>
+      <fieldset id="device-choice">
+        <legend>Wiedergabe</legend>
+        <label><input type="radio" name="device" value="host"> Auf einem Gerät (beim Host)</label>
+        <label><input type="radio" name="device" value="all"> Auf jedem Gerät</label>
+        <label id="screen-choice"><input type="checkbox" name="screen"> Das Gerät des Hosts spielt nur Musik und spielt nicht mit</label>
+      </fieldset>
+    </form>
+    <p id="source-note"></p>
     <div id="spotify">
       <span id="spotify-status"></span>
       <a id="connect" href="/api/spotify/login">Mit Spotify verbinden</a>
       <button id="disconnect">Trennen</button>
     </div>
+    <button id="start">Spiel starten</button>
+    <p id="wait"></p>
+    <button id="leave" class="quiet">Lobby verlassen</button>
+  </section>
+
+  <div id="game" hidden>
     <section id="stage" aria-label="Aktueller Song"><div>
       <div id="song"><p id="title"></p><p id="artist"></p></div>
       <button id="play" hidden>Song abspielen</button>
@@ -40,11 +76,21 @@
         <input id="guess-artist" aria-label="Interpret erraten" placeholder="Interpret" maxlength="80" spellcheck="false" enterkeyhint="done">
         <button id="check" class="quiet">Raten</button>
       </form>
-      <button id="again" hidden>Neues Spiel</button>
+      <div class="row" id="host-actions">
+        <button id="next">Nächster Song</button>
+        <button id="reveal" class="quiet">Jetzt auflösen</button>
+        <button id="again">Neues Spiel</button>
+        <button id="reset" class="quiet">Einstellungen</button>
+      </div>
       <p id="message" role="status"></p>
       <p id="score"></p>
     </div></section>
-    <main><ol id="timeline"></ol></main>
+    <main>
+      <div id="video" hidden><div id="youtube-player"></div></div>
+      <ul id="members" class="members"></ul>
+      <ol id="timeline"></ol>
+      <button id="quit" class="quiet">Spiel verlassen</button>
+    </main>
   </div>
 </body>
 </html>

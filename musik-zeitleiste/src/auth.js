@@ -21,8 +21,8 @@ function readToken(req) {
   return req.headers.cookie?.match(/(?:^|;\s*)sid=([^;]+)/)?.[1];
 }
 
-export function setupAuth(app, db) {
-  const cookieOptions = { httpOnly: true, sameSite: 'lax', path: '/' };
+export function setupAuth(app, db, { secureCookies }) {
+  const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: secureCookies, path: '/' };
 
   function startSession(res, userId) {
     const token = randomBytes(32).toString('hex');
