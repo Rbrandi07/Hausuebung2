@@ -1,7 +1,8 @@
 # Musik-Zeitleiste
 
 Prototyp eines Musikspiels nach dem Prinzip von Hitster: Song anhören, in die Zeitleiste
-einordnen. Mit 10 Karten hast du gewonnen, nach 3 Fehlern ist Schluss.
+einordnen. Wer Titel und Interpret errät, bekommt eine Krone, bei nur einem davon eine halbe.
+Mit 10 Karten hast du gewonnen, nach 3 Fehlern ist Schluss.
 
 ## Starten
 
@@ -13,7 +14,7 @@ npm start
 ```
 
 Dann http://127.0.0.1:3000 öffnen. Ohne Spotify-Zugang läuft der Demo-Modus: Statt Musik
-siehst du Titel und Interpret.
+siehst du die Anfangsbuchstaben von Titel und Interpret.
 
 ## Spotify einrichten
 
@@ -32,8 +33,10 @@ Mitspieler im Dashboard einzeln freischalten.
 | `src/auth.js` | Registrierung, Anmeldung, Sessions (Passwörter mit scrypt gehasht) |
 | `src/spotify.js` | OAuth-Anmeldung, Token-Erneuerung, Songsuche, Abspielen |
 | `src/game.js` | Spielregeln |
+| `src/answer.js` | Vergleich beim Raten, Kronen |
 | `src/songs.js` | Songliste mit Jahreszahlen |
 | `public/` | Oberfläche |
+| `demo/` | Einzelne Seite ohne Server, zum Ausprobieren am Handy |
 
 Tests: `npm test` (Spotify wird dabei durch einen lokalen Server ersetzt).
 

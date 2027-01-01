@@ -1,7 +1,8 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
+import { crownFor, mask } from './answer.js';
 import { setupAuth } from './auth.js';
-import { CARDS_TO_WIN, guess, newGame } from './game.js';
+import { answer, CARDS_TO_WIN, guess, newGame } from './game.js';
 import { songs } from './songs.js';
 import { setupSpotify } from './spotify.js';
 
@@ -18,9 +19,14 @@ export function createApp({ db, spotify: spotifyConfig = {} }) {
   function view(userId, game) {
     if (!game) return null;
     const { timeline, lives, status, current } = game;
-    // Das gesuchte Jahr geht nie an den Browser. Ohne Spotify dient der Titel als Hinweis.
-    const hint = current && !spotify.isConnected(userId) ? { title: current.title, artist: current.artist } : null;
-    return { timeline, lives, status, hint, cardsToWin: CARDS_TO_WIN };
+    // Jahr, Titel und Interpret gehen vor dem Raten nicht an den Browser.
+    // Ohne Spotify gibt es keinen Ton, deshalb dort die Anfangsbuchstaben als Hinweis.
+    let song = null;
+    if (current && game.answer) song = { title: current.title, artist: current.artist };
+    else if (current && !spotify.isConnected(userId)) song = { title: mask(current.title), artist: mask(current.artist) };
+    return {
+      timeline, lives, status, song, answer: game.answer, crown: crownFor(game.answer), cardsToWin: CARDS_TO_WIN,
+    };
   }
 
   app.get('/api/me', requireUser, (req, res) => {
@@ -36,6 +42,18 @@ export function createApp({ db, spotify: spotifyConfig = {} }) {
     const game = newGame(songs);
     games.set(req.user.id, game);
     res.status(201).json(view(req.user.id, game));
+  });
+
+  app.post('/api/game/answer', requireUser, (req, res) => {
+    const game = games.get(req.user.id);
+    if (game?.status !== 'playing') return res.status(409).json({ error: 'Kein laufendes Spiel' });
+    if (game.answer) return res.status(409).json({ error: 'Du hast bei diesem Song schon geraten' });
+    const { title = '', artist = '' } = req.body ?? {};
+    if (![title, artist].every((t) => typeof t === 'string' && t.length <= 80) || !(title + artist).trim()) {
+      return res.status(400).json({ error: 'Bitte Titel oder Interpret eingeben' });
+    }
+    answer(game, title, artist);
+    res.json(view(req.user.id, game));
   });
 
   app.post('/api/game/guess', requireUser, (req, res) => {

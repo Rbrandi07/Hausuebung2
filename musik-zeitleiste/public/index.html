@@ -4,44 +4,47 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Musik-Zeitleiste</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><clipPath id="half"><path d="M0 0H22L2 24H0z"/></clipPath></svg>
   <header>
     <h1>Musik-Zeitleiste</h1>
-    <div id="account" hidden><span id="stats"></span> <button id="logout" class="quiet">Abmelden</button></div>
+    <div id="account" hidden><span id="stats"></span><button id="logout">Abmelden</button></div>
   </header>
-  <main>
-    <p id="message" role="status"></p>
+  <p id="notice" role="status"></p>
 
-    <form id="auth" hidden>
-      <h2>Mitspielen</h2>
-      <label>Benutzername <input name="username" autocomplete="username" required minlength="3" maxlength="20"></label>
-      <label>Passwort <input name="password" type="password" autocomplete="current-password" required minlength="8"></label>
-      <div class="row">
-        <button name="action" value="login">Anmelden</button>
-        <button name="action" value="register" class="quiet">Konto erstellen</button>
-      </div>
-    </form>
+  <form id="auth" hidden>
+    <h2>Mitspielen</h2>
+    <label>Benutzername <input name="username" autocomplete="username" required minlength="3" maxlength="20"></label>
+    <label>Passwort <input name="password" type="password" autocomplete="current-password" required minlength="8"></label>
+    <div class="row">
+      <button name="action" value="login">Anmelden</button>
+      <button name="action" value="register" class="quiet">Konto erstellen</button>
+    </div>
+  </form>
 
-    <section id="game" hidden>
-      <div class="row" id="spotify">
-        <span id="spotify-status"></span>
-        <a id="connect" class="button" href="/api/spotify/login">Mit Spotify verbinden</a>
-        <button id="disconnect" class="quiet">Trennen</button>
-      </div>
-      <div id="round" hidden>
-        <p id="score"></p>
-        <div id="current">
-          <strong id="hint"></strong>
-          <button id="play">Song abspielen</button>
-        </div>
-        <p id="instruction">Wohin gehört der Song? Wähle eine Lücke.</p>
-        <div id="timeline"></div>
-      </div>
-      <button id="start">Neues Spiel</button>
-    </section>
-  </main>
+  <div id="game" hidden>
+    <div id="spotify">
+      <span id="spotify-status"></span>
+      <a id="connect" href="/api/spotify/login">Mit Spotify verbinden</a>
+      <button id="disconnect">Trennen</button>
+    </div>
+    <section id="stage" aria-label="Aktueller Song"><div>
+      <div id="song"><p id="title"></p><p id="artist"></p></div>
+      <button id="play" hidden>Song abspielen</button>
+      <form id="form" autocomplete="off">
+        <input id="guess-title" aria-label="Titel erraten" placeholder="Titel" maxlength="80" spellcheck="false" enterkeyhint="done">
+        <input id="guess-artist" aria-label="Interpret erraten" placeholder="Interpret" maxlength="80" spellcheck="false" enterkeyhint="done">
+        <button id="check" class="quiet">Raten</button>
+      </form>
+      <button id="again" hidden>Neues Spiel</button>
+      <p id="message" role="status"></p>
+      <p id="score"></p>
+    </div></section>
+    <main><ol id="timeline"></ol></main>
+  </div>
 </body>
 </html>

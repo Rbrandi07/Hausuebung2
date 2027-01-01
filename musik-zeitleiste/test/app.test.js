@@ -3,7 +3,9 @@ import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { openDb } from '../src/db.js';
-import { guess } from '../src/game.js';
+import { crownFor, mask, matches } from '../src/answer.js';
+import { answer, guess } from '../src/game.js';
+import { songs } from '../src/songs.js';
 
 const db = openDb(':memory:');
 const calls = []; // alles, was beim nachgebauten Spotify ankommt
@@ -57,6 +59,26 @@ test('Spiellogik: richtig, falsch, gleiches Jahr, Spielende', () => {
   assert.equal(game.status, 'lost');
 });
 
+test('Raten: Tippfehler, Maske, ganze und halbe Krone', () => {
+  assert.equal(mask("Livin' on a Prayer"), "L••••' o• a P•••••");
+  assert.ok(matches('livin on a prayr', "Livin' on a Prayer"));
+  assert.ok(matches('beatles', 'The Beatles'));
+  assert.ok(matches('satisfaction', "(I Can't Get No) Satisfaction"));
+  assert.ok(!matches('', 'PSY'));
+  assert.ok(!matches('queen', 'Falco'));
+  for (const s of songs) assert.ok(matches(s.title, s.title) && matches(s.artist, s.artist));
+
+  assert.equal(crownFor(null), null);
+  const song = { title: 'Waterloo', artist: 'ABBA', year: 1974 };
+  for (const [title, artist, crown] of [['waterloo', 'abba', 'full'], ['waterloo', '', 'half'], ['x', 'abba', 'half'], ['x', 'y', null]]) {
+    const game = { timeline: [], current: song, answer: null, deck: [song], lives: 3, status: 'playing' };
+    answer(game, title, artist);
+    guess(game, 0);
+    assert.equal(game.timeline[0].crown, crown);
+    assert.equal(game.answer, null);
+  }
+});
+
 test('Registrierung, Anmeldung und Abmeldung', async () => {
   const c = client();
   const user = { username: 'Anna', password: 'passwort123' };
@@ -76,7 +98,13 @@ test('Spiel verrät das gesuchte Jahr nicht und zählt die Statistik', async () 
   const c = client();
   await c('/api/register', 'POST', { username: 'Ben', password: 'passwort123' });
   let game = (await c('/api/game', 'POST')).data;
-  assert.deepEqual(Object.keys(game.hint), ['title', 'artist']);
+  assert.deepEqual(Object.keys(game.song), ['title', 'artist']);
+  assert.match(game.song.title, /•/);
+  assert.equal((await c('/api/game/answer', 'POST', { title: ' ' })).status, 400);
+  game = (await c('/api/game/answer', 'POST', { title: 'zzz' })).data;
+  assert.ok(songs.some((s) => s.title === game.song.title));
+  assert.equal(game.crown, null);
+  assert.equal((await c('/api/game/answer', 'POST', { title: 'zzz' })).status, 409);
   assert.equal((await c('/api/game/guess', 'POST', { position: 99 })).status, 400);
   while (game.status === 'playing') game = (await c('/api/game/guess', 'POST', { position: 0 })).data.game;
   assert.equal((await c('/api/game/guess', 'POST', { position: 0 })).status, 409);
@@ -96,7 +124,7 @@ test('Spotify: verbinden, abspielen, Token erneuern', async () => {
   assert.equal((await c(`/api/spotify/callback?code=x&state=${state}`)).location, '/?spotify=verbunden');
   const me = (await c('/api/me')).data;
   assert.equal(me.spotify.connected, true);
-  assert.equal(me.game.hint, null);
+  assert.equal(me.game.song, null);
 
   assert.equal((await c('/api/game/play', 'POST', { deviceId: 'd 1' })).status, 204);
   const play = calls.at(-1);

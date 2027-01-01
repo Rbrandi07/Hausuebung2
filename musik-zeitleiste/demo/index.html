@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Musik-Zeitleiste Demo</title>
-<meta name="claude:search" content="Ein Musikspiel für eine Person, ähnlich wie Hitster. Man ordnet Songs nach Erscheinungsjahr in eine Zeitleiste ein und kann den Titel aus Interpret und Anfangsbuchstaben erraten; richtig erratene Titel bekommen eine Krone. Schlichte helle oder dunkle Seite, neue Songs gleiten animiert an ihren Platz. Ohne Ton, ohne Konto.">
+<meta name="claude:search" content="Ein Musikspiel für eine Person, ähnlich wie Hitster. Man ordnet Songs nach Erscheinungsjahr in eine Zeitleiste ein und kann Titel und Interpret aus den Anfangsbuchstaben erraten; beides richtig gibt eine ganze Krone, nur eines eine halbe. Schlichte helle oder dunkle Seite, neue Songs gleiten animiert an ihren Platz. Ohne Ton, ohne Konto.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
 <style>
@@ -24,7 +24,7 @@ button:disabled{opacity:.35;cursor:default}
 #title,.title{font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-.01em;margin:0;overflow-wrap:anywhere}
 #artist,.artist{margin:2px 0 0;color:var(--soft)}
 form{display:flex;gap:8px;margin-top:12px}
-input{flex:1;font:16px Figtree,system-ui,sans-serif;height:44px;border:0;border-radius:12px;padding:0 14px;background:var(--fill);color:var(--ink)}
+input{flex:1;width:0;font:16px Figtree,system-ui,sans-serif;height:44px;border:0;border-radius:12px;padding:0 14px;background:var(--fill);color:var(--ink)}
 input::placeholder{color:var(--soft);opacity:1}
 #message{margin:10px 0 0;font-size:15px;min-height:2.8em}
 #score{margin:0;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
@@ -38,6 +38,7 @@ ol{list-style:none;margin:0;padding:8px 0 24px}
 .card.new b{color:var(--accent)}
 .card.fly{z-index:3}
 .crown{width:24px;height:24px;fill:var(--gold);flex:none}
+.crown .rest{opacity:.22}.crown .slash{stroke:var(--gold);stroke-width:1.6;stroke-linecap:round}
 #title .crown,.title .crown{width:28px;height:28px;margin-left:8px;vertical-align:-3px}
 .card .crown{margin-left:10px}
 .gap button{display:flex;align-items:center;gap:12px;width:100%;padding:0 4px;background:none;color:var(--accent)}
@@ -50,10 +51,11 @@ footer{padding-bottom:32px;font-size:14px;color:var(--soft)}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><clipPath id="half"><path d="M0 0H22L2 24H0z"/></clipPath></svg>
 <header><h1>Musik-Zeitleiste</h1><button id="restart">Neu starten</button></header>
 <section id="stage" aria-label="Aktueller Song"><div>
   <div id="song"><p id="title"></p><p id="artist"></p></div>
-  <form id="form" autocomplete="off"><input id="answer" aria-label="Songtitel erraten" placeholder="Wie heißt der Song?" maxlength="80" autocorrect="off" spellcheck="false" enterkeyhint="done"><button id="check">Raten</button></form>
+  <form id="form" autocomplete="off"><input id="guess-title" aria-label="Titel erraten" placeholder="Titel" maxlength="80" autocorrect="off" spellcheck="false" enterkeyhint="done"><input id="guess-artist" aria-label="Interpret erraten" placeholder="Interpret" maxlength="80" autocorrect="off" spellcheck="false" enterkeyhint="done"><button id="check">Raten</button></form>
   <button id="again" hidden>Neues Spiel</button>
   <p id="message" role="status"></p>
   <p id="score"></p>
@@ -103,13 +105,18 @@ const SONGS = [
   ["Flowers","Miley Cyrus",2023]
 ];
 const KEY = 'musik-zeitleiste-demo', WIN = 10, LIVES = 3;
-const INTRO = 'Errate den Titel für eine Krone oder tippe gleich auf ein Plus in der Zeitleiste.';
-const CROWN = '<svg class="crown" viewBox="0 0 24 24" role="img" aria-label="Titel erraten"><path d="M3 18 1.5 7.5 7.5 11 12 4l4.500 7 6-3.500L21 18zM3.500 19.500h17V22h-17z"/></svg>';
+const INTRO = 'Errate Titel und Interpret für eine Krone oder tippe gleich auf ein Plus in der Zeitleiste.';
+const SHAPE = 'M3 18 1.5 7.5 7.5 11 12 4l4.5 7 6-3.5L21 18zM3.5 19.5h17V22h-17z';
+const CROWN = {
+  full: `<svg class="crown" viewBox="0 0 24 24" role="img" aria-label="Ganze Krone"><path d="${SHAPE}"/></svg>`,
+  half: `<svg class="crown" viewBox="0 0 24 24" role="img" aria-label="Halbe Krone"><path class="rest" d="${SHAPE}"/><path clip-path="url(#half)" d="${SHAPE}"/><path class="slash" d="M21.5 2 3.5 23"/></svg>`,
+};
 const PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const $ = id => document.getElementById(id);
 // Songs stehen im Spielstand als Index in SONGS.
-// answer: null = noch nicht geraten, sonst true/false. crowns: Songs mit erratenem Titel.
+// answer: null = noch nicht geraten, sonst { title, artist } mit true/false.
+// crowns: Songindex -> 'full' oder 'half'.
 let s;
 
 function fresh(old) {
@@ -118,8 +125,8 @@ function fresh(old) {
     const j = Math.floor(Math.random() * (i + 1));
     [deck[i], deck[j]] = [deck[j], deck[i]];
   }
-  return { timeline: [deck.pop()], current: deck.pop(), deck, lives: LIVES, status: 'playing', crowns: [], answer: null,
-    draft: '', last: null, message: INTRO, games: old?.games || 0, wins: old?.wins || 0 };
+  return { timeline: [deck.pop()], current: deck.pop(), deck, lives: LIVES, status: 'playing', crowns: {}, answer: null,
+    draft: {}, last: null, message: INTRO, games: old?.games || 0, wins: old?.wins || 0 };
 }
 
 /** Nur die Anfangsbuchstaben bleiben stehen: "Take On Me" wird zu "T••• O• M•". */
@@ -138,21 +145,26 @@ function distance(a, b) {
   return row[b.length];
 }
 
-/** Kleine Tippfehler sind erlaubt, der Teil in Klammern darf fehlen. */
-function titleMatches(input, title) {
+/** Kleine Tippfehler sind erlaubt; Klammern und ein "The" am Anfang dürfen fehlen. */
+function matches(input, text) {
   const a = plain(input);
-  return [title, title.replace(/\(.*?\)/g, '')].map(plain).some(t => distance(a, t) <= Math.floor(t.length / 5));
+  return [text, text.replace(/\(.*?\)/g, ''), text.replace(/^The /, '')].map(plain)
+    .some(t => distance(a, t) <= Math.floor(t.length / 5));
 }
 
-function answer(text) {
-  if (s.status !== 'playing' || s.answer !== null || !plain(text)) return;
-  const title = SONGS[s.current][0];
-  s.answer = titleMatches(text, title);
-  s.draft = '';
-  s.message = s.answer ? 'Titel erraten! Ordne den Song jetzt richtig ein, dann behält er die Krone.'
-    : `Das war nicht der Titel. Gesucht war „${title}“. Einordnen kannst du ihn trotzdem.`;
+const crownFor = a => !a ? null : a.title && a.artist ? 'full' : a.title || a.artist ? 'half' : null;
+
+function answer(title, artist) {
+  if (s.status !== 'playing' || s.answer || !plain(title + artist)) return;
+  const song = SONGS[s.current];
+  s.answer = { title: matches(title, song[0]), artist: matches(artist, song[1]) };
+  s.draft = {};
+  s.message = s.answer.title && s.answer.artist ? 'Beides erraten! Ordne den Song richtig ein, dann behält er die Krone.'
+    : s.answer.title ? 'Der Titel stimmt, der Interpret nicht. Das gibt eine halbe Krone, wenn du richtig einordnest.'
+    : s.answer.artist ? 'Der Interpret stimmt, der Titel nicht. Das gibt eine halbe Krone, wenn du richtig einordnest.'
+    : 'Leider beides nicht erraten. Einordnen kannst du den Song trotzdem.';
   render();
-  if (s.answer) pop($('title').querySelector('.crown'));
+  if (crownFor(s.answer)) pop($('title').querySelector('.crown'));
   else move($('song'), [0, -8, 8, -4, 0].map(x => ({ transform: `translateX(${x}px)` })), 300);
 }
 
@@ -169,13 +181,13 @@ function place(pos) {
   if (ok) {
     s.timeline.splice(pos, 0, id);
     s.last = id;
-    if (s.answer) s.crowns.push(id);
+    if (crownFor(s.answer)) s.crowns[id] = crownFor(s.answer);
   } else s.lives--;
   if (s.timeline.length >= WIN) s.status = 'won';
   else if (!s.lives || !s.deck.length) s.status = 'lost';
   s.message = `${ok ? 'Richtig!' : 'Leider falsch.'} „${title}“ von ${artist} ist aus ${year}.`;
   s.answer = null;
-  s.draft = '';
+  s.draft = {};
   if (s.status === 'playing') s.current = s.deck.pop();
   else { s.current = null; s.games++; if (s.status === 'won') s.wins++; }
   document.activeElement?.blur();
@@ -224,18 +236,21 @@ function el(tag, text, cls) {
 }
 
 function render() {
-  const on = s.status === 'playing', years = s.timeline.map(i => SONGS[i][2]), n = s.crowns.length;
-  const crowns = `${n} ${n === 1 ? 'Krone' : 'Kronen'}`;
+  const on = s.status === 'playing', years = s.timeline.map(i => SONGS[i][2]);
+  const n = Object.values(s.crowns).reduce((sum, c) => sum + (c === 'full' ? 1 : 0.5), 0);
+  const crowns = `${n.toLocaleString('de')} ${n === 1 ? 'Krone' : 'Kronen'}`;
+  const show = k => s.answer ? SONGS[s.current][k] : mask(SONGS[s.current][k]);
   document.body.classList.toggle('over', !on);
-  $('title').textContent = on ? (s.answer === null ? mask(SONGS[s.current][0]) : SONGS[s.current][0])
+  $('title').textContent = on ? show(0)
     : s.status === 'won' ? 'Gewonnen!' : 'Spiel vorbei';
-  if (on && s.answer) $('title').insertAdjacentHTML('beforeend', CROWN);
-  $('artist').textContent = on ? SONGS[s.current][1] : `Du hast ${crowns} gesammelt.`;
+  if (on && crownFor(s.answer)) $('title').insertAdjacentHTML('beforeend', CROWN[crownFor(s.answer)]);
+  $('artist').textContent = on ? show(1) : `Du hast ${crowns} gesammelt.`;
   $('form').hidden = !on;
-  $('answer').value = s.draft;
-  $('answer').disabled = s.answer !== null;
-  $('answer').placeholder = s.answer === null ? 'Wie heißt der Song?' : 'Jetzt einordnen';
-  $('check').disabled = s.answer !== null;
+  for (const k of ['title', 'artist']) {
+    $(`guess-${k}`).value = s.draft[k] || '';
+    $(`guess-${k}`).disabled = Boolean(s.answer);
+  }
+  $('check').disabled = Boolean(s.answer);
   $('again').hidden = on;
   $('message').textContent = s.message;
   $('score').textContent = `${s.timeline.length} von ${WIN} Karten · ${s.lives} Leben · ${crowns}`;
@@ -256,7 +271,7 @@ function render() {
     li.dataset.id = i;
     d.append(el('strong', SONGS[i][0]), el('span', SONGS[i][1]));
     li.append(el('b', SONGS[i][2]), d);
-    if (s.crowns.includes(i)) li.insertAdjacentHTML('beforeend', CROWN);
+    if (s.crowns[i]) li.insertAdjacentHTML('beforeend', CROWN[s.crowns[i]]);
     out.push(li);
     if (on) out.push(gap(p + 1));
   });
@@ -271,14 +286,21 @@ function save() {
 const restart = () => { s = fresh(s); render(); scrollTo(0, 0); };
 $('restart').onclick = restart;
 $('again').onclick = restart;
-$('answer').oninput = e => { s.draft = e.target.value; save(); };
-$('form').onsubmit = e => { e.preventDefault(); $('answer').blur(); answer($('answer').value); };
+for (const k of ['title', 'artist']) $(`guess-${k}`).oninput = e => { s.draft[k] = e.target.value; save(); };
+$('form').onsubmit = e => {
+  e.preventDefault();
+  document.activeElement?.blur();
+  answer($('guess-title').value, $('guess-artist').value);
+};
 window.claude?.hot?.snapshot(() => s);
 const start = data => {
   let saved = data?.timeline ? data : null;
   if (!saved) try { saved = JSON.parse(localStorage.getItem(KEY)); } catch {}
-  // Spielstände der ersten Version kennen crowns, answer und draft noch nicht.
-  s = saved?.timeline ? { crowns: [], answer: null, draft: '', ...saved } : fresh();
+  s = saved?.timeline ? { crowns: {}, answer: null, ...saved } : fresh();
+  // Ältere Spielstände: crowns war eine Liste, answer true/false, draft ein Text.
+  if (Array.isArray(s.crowns)) s.crowns = Object.fromEntries(s.crowns.map(i => [i, 'full']));
+  if (typeof s.answer === 'boolean') s.answer = { title: s.answer, artist: s.answer };
+  if (typeof s.draft !== 'object' || !s.draft) s.draft = {};
   render();
 };
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
