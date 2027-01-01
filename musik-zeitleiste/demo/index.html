@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Musik-Zeitleiste Demo</title>
+<meta name="claude:search" content="Ein Musikspiel für eine Person, ähnlich wie Hitster. Man ordnet Songs nach Erscheinungsjahr in eine Zeitleiste ein, mit drei Leben und zehn Karten als Ziel. Blaue Seite mit Schallplatte, weißen Songkarten und gelben Lücken zum Antippen. Ohne Ton, ohne Konto.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light;--blue:#2340d8;--deep:#142799;--pink:#ffa3c9;--sun:#ffdc3d;--ink:#10163f}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--blue);color:#fff;font:16px/1.45 Rubik,system-ui,sans-serif;overflow-x:clip;touch-action:manipulation}
+header,main{max-width:640px;margin:auto;padding-inline:16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:14px 10px}
+h1{font-size:22px;line-height:1.05;font-weight:800;margin:0}
+button{font:600 16px/1.2 Rubik,system-ui,sans-serif;min-height:44px;border:0;border-radius:22px;padding:8px 18px;cursor:pointer;color:var(--ink);background:var(--sun)}
+header button{background:var(--deep);color:#fff}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#stage{position:sticky;top:0;z-index:2;background:var(--pink);color:var(--ink)}
+#stage>div{max-width:640px;margin:auto;padding:14px 16px;display:grid;grid-template-columns:104px minmax(0,1fr);gap:14px;align-items:center}
+svg{width:104px;height:104px;display:block}
+#disc{transform-origin:60px 60px;animation:spin 4s linear infinite}
+.over #disc{animation:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#disc{animation:none}}
+#title{font-size:22px;line-height:1.1;font-weight:800;margin:0;overflow-wrap:anywhere}
+#artist{margin:3px 0 0}
+#score{margin:8px 0 0;font-size:14px;font-weight:600}
+#message{grid-column:1/-1;margin:0;min-height:2.9em}
+#timeline{list-style:none;margin:0;padding:16px 0 20px}
+.card{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center;background:#fff;color:var(--ink);border-radius:14px;padding:12px 14px}
+.card b{font-size:30px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
+.card strong,.card span{display:block;line-height:1.25}
+.card.new{background:var(--sun)}
+.gap button{display:block;width:100%;margin:8px 0;background:transparent;color:var(--sun);border:2px dashed var(--sun)}
+.gap button:active{background:var(--sun);color:var(--ink)}
+.over .card{margin-bottom:8px}
+#again{width:100%;margin-top:16px}
+footer{max-width:640px;margin:auto;padding:0 16px 32px;font-size:14px}
+</style>
+</head>
+<body>
+<header><h1>Musik-Zeitleiste</h1><button id="restart">Neu starten</button></header>
+<section id="stage" aria-label="Aktueller Song"><div>
+  <svg viewBox="0 0 120 120" aria-hidden="true">
+    <circle cx="63" cy="64" r="55" fill="#d9709e"/>
+    <g id="disc"><circle cx="60" cy="60" r="55" fill="#10163f"/>
+      <g fill="none" stroke="#39427f"><circle cx="60" cy="60" r="48"/><circle cx="60" cy="60" r="41"/><circle cx="60" cy="60" r="34"/><circle cx="60" cy="60" r="27"/></g>
+      <path d="M60 60 42 10a53 53 0 0 1 20-3zM60 60l18 50a53 53 0 0 1-20 3z" fill="#fff" opacity=".16"/>
+      <circle cx="60" cy="60" r="20" fill="#ffdc3d"/><path d="M60 40a20 20 0 0 1 20 20H60z" fill="#2340d8"/></g>
+    <circle cx="60" cy="60" r="3.5" fill="#ffa3c9"/>
+    <path d="M110 8v34L88 72" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="110" cy="10" r="8" fill="#2340d8"/>
+  </svg>
+  <div><p id="title"></p><p id="artist"></p><p id="score"></p></div>
+<p id="message" role="status"></p></div></section>
+<main><button id="again" hidden>Neues Spiel</button><ol id="timeline"></ol></main>
+<footer>Demo ohne Ton, Benutzerkonto und Spotify. Dein Spielstand bleibt nur in diesem Browser. <span id="stats"></span></footer>
+<script>
+{
+const SONGS = [
+  ["Johnny B. Goode","Chuck Berry",1958],
+  ["I Want to Hold Your Hand","The Beatles",1963],
+  ["(I Can't Get No) Satisfaction","The Rolling Stones",1965],
+  ["Respect","Aretha Franklin",1967],
+  ["Space Oddity","David Bowie",1969],
+  ["Imagine","John Lennon",1971],
+  ["Waterloo","ABBA",1974],
+  ["Bohemian Rhapsody","Queen",1975],
+  ["Dancing Queen","ABBA",1976],
+  ["Stayin' Alive","Bee Gees",1977],
+  ["Highway to Hell","AC/DC",1979],
+  ["Tainted Love","Soft Cell",1981],
+  ["Billie Jean","Michael Jackson",1982],
+  ["Sweet Dreams (Are Made of This)","Eurythmics",1983],
+  ["Take On Me","a-ha",1985],
+  ["Rock Me Amadeus","Falco",1985],
+  ["Livin' on a Prayer","Bon Jovi",1986],
+  ["Never Gonna Give You Up","Rick Astley",1987],
+  ["Smells Like Teen Spirit","Nirvana",1991],
+  ["What Is Love","Haddaway",1993],
+  ["Wonderwall","Oasis",1995],
+  ["Wannabe","Spice Girls",1996],
+  ["...Baby One More Time","Britney Spears",1998],
+  ["In the End","Linkin Park",2000],
+  ["Lose Yourself","Eminem",2002],
+  ["Seven Nation Army","The White Stripes",2003],
+  ["Mr. Brightside","The Killers",2003],
+  ["Hips Don't Lie","Shakira",2006],
+  ["Umbrella","Rihanna",2007],
+  ["Viva la Vida","Coldplay",2008],
+  ["Poker Face","Lady Gaga",2008],
+  ["Rolling in the Deep","Adele",2010],
+  ["Gangnam Style","PSY",2012],
+  ["Wake Me Up","Avicii",2013],
+  ["Shake It Off","Taylor Swift",2014],
+  ["Shape of You","Ed Sheeran",2017],
+  ["Blinding Lights","The Weeknd",2019],
+  ["Flowers","Miley Cyrus",2023]
+];
+const KEY = 'musik-zeitleiste-demo', WIN = 10, LIVES = 3;
+const INTRO = 'Wann ist der Song erschienen? Tippe auf die passende Lücke.';
+const $ = id => document.getElementById(id);
+let s; // Songs werden als Index in SONGS gespeichert
+
+function fresh(old) {
+  const deck = SONGS.map((_, i) => i);
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return { timeline: [deck.pop()], current: deck.pop(), deck, lives: LIVES, status: 'playing',
+    last: null, message: INTRO, games: old?.games || 0, wins: old?.wins || 0 };
+}
+
+function guess(pos) {
+  if (s.status !== 'playing') return;
+  const [title, artist, year] = SONGS[s.current];
+  const left = SONGS[s.timeline[pos - 1]], right = SONGS[s.timeline[pos]];
+  const ok = (!left || left[2] <= year) && (!right || year <= right[2]);
+  s.last = null;
+  if (ok) { s.timeline.splice(pos, 0, s.current); s.last = s.current; } else s.lives--;
+  if (s.timeline.length >= WIN) s.status = 'won';
+  else if (!s.lives || !s.deck.length) s.status = 'lost';
+  s.message = `${ok ? 'Richtig!' : 'Leider falsch.'} „${title}“ von ${artist} ist aus ${year}.`;
+  if (s.status === 'playing') s.current = s.deck.pop();
+  else { s.current = null; s.games++; if (s.status === 'won') s.wins++; }
+  render();
+}
+
+function el(tag, text, cls) {
+  const n = document.createElement(tag);
+  if (text != null) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+}
+
+function render() {
+  const on = s.status === 'playing', years = s.timeline.map(i => SONGS[i][2]);
+  document.body.classList.toggle('over', !on);
+  $('title').textContent = on ? SONGS[s.current][0] : s.status === 'won' ? 'Gewonnen!' : 'Spiel vorbei';
+  $('artist').textContent = on ? SONGS[s.current][1] : s.status === 'won' ? 'Deine Zeitleiste ist voll.' : 'Versuch es gleich nochmal.';
+  $('score').textContent = `${s.timeline.length} von ${WIN} Karten, ${s.lives} Leben`;
+  $('message').textContent = s.message;
+  $('again').hidden = on;
+  $('stats').textContent = s.games ? `Gewonnen: ${s.wins} von ${s.games}.` : '';
+  const gap = p => {
+    const li = el('li', null, 'gap'), b = el('button', p === 0 ? `Vor ${years[0]}`
+      : p === years.length ? `Nach ${years[p - 1]}`
+      : years[p - 1] === years[p] ? `Auch ${years[p]}` : `Zwischen ${years[p - 1]} und ${years[p]}`);
+    b.onclick = () => guess(p); li.append(b); return li;
+  };
+  const out = on ? [gap(0)] : [];
+  s.timeline.forEach((i, p) => {
+    const li = el('li', null, 'card' + (i === s.last ? ' new' : '')), d = el('div');
+    d.append(el('strong', SONGS[i][0]), el('span', SONGS[i][1]));
+    li.append(el('b', SONGS[i][2]), d); out.push(li);
+    if (on) out.push(gap(p + 1));
+  });
+  $('timeline').replaceChildren(...out);
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {}
+}
+
+const restart = () => { s = fresh(s); render(); scrollTo(0, 0); };
+$('restart').onclick = restart;
+$('again').onclick = restart;
+window.claude?.hot?.snapshot(() => s);
+const start = data => {
+  let saved = data?.timeline ? data : null;
+  if (!saved) try { saved = JSON.parse(localStorage.getItem(KEY)); } catch {}
+  s = saved?.timeline ? saved : fresh();
+  render();
+};
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>
