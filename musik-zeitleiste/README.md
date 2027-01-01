@@ -21,6 +21,16 @@ Dann http://127.0.0.1:3000 öffnen. Ohne Musikquelle dienen die Anfangsbuchstabe
 Damit andere Geräte im WLAN mitspielen können, in der `.env` `HOST=0.0.0.0` und
 `PUBLIC_URL=http://<IP des Rechners>:3000` setzen und diese Adresse öffnen.
 
+### Ohne PC: GitHub Codespaces
+
+1. https://codespaces.new/Rbrandi07/Hausuebung2/tree/claude/festive-ritchie-dsp834 öffnen und den Codespace erstellen.
+2. Warten, bis der Server läuft, dann im Bereich "Ports" die Adresse bei Port 3000 öffnen.
+3. Zum Mitspielen für andere dort die Sichtbarkeit (Port Visibility) auf "Public" stellen.
+
+Nach dem Spielen den Codespace stoppen, damit er kein Kontingent verbraucht. Zugangsdaten für
+Spotify und YouTube trägst du in den GitHub-Einstellungen als Codespaces-Secrets ein, mit
+denselben Namen wie in `.env.example`.
+
 ## Musik einrichten
 
 `.env.example` nach `.env` kopieren, Zugangsdaten eintragen, neu starten. Die `.env` nie committen.
